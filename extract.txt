@@ -1,0 +1,51 @@
+import re, base64, zlib, struct, json
+# Extract the embedded digit images from chart.html (saved from the page), decode PNG, read 5x7 pixel font.
+s = open('chart.html').read()
+pts = re.findall(r'"label":"(D\d+)","bucket":\d+,"image":"data:image/png;base64,([^"]+)"', s)
+
+def dec(d):
+    p = 8; idat = b''
+    while p < len(d):
+        n, t = struct.unpack('>I4s', d[p:p+8]); c = d[p+8:p+8+n]; p += 12+n
+        if t == b'IHDR': w, h = struct.unpack('>II', c[:8])
+        if t == b'IDAT': idat += c
+    r = zlib.decompress(idat); rows = []; prev = bytearray(w); i = 0
+    for y in range(h):
+        ft = r[i]; line = bytearray(r[i+1:i+1+w]); i += 1+w
+        for x in range(w):
+            a = line[x-1] if x else 0; b = prev[x]; c_ = prev[x-1] if x else 0
+            if ft == 1: line[x] = (line[x]+a) & 255
+            elif ft == 2: line[x] = (line[x]+b) & 255
+            elif ft == 3: line[x] = (line[x]+(a+b)//2) & 255
+            elif ft == 4:
+                pa = abs(b-c_); pb = abs(a-c_); pc = abs(a+b-2*c_)
+                pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c_)
+                line[x] = (line[x]+pr) & 255
+        rows.append(line); prev = line
+    return rows
+
+F = {'.###./#...#/#...#/.###./#...#/#...#/.###.': '8'}  # placeholder, real templates below
+T = {
+ '.###./#...#/#...#/.###./#...#/#...#/.###.':'8',
+ '####./....#/....#/.###./....#/....#/####.':'3',
+ '.###./#...#/#...#/.####/....#/....#/.###.':'9',
+ '..#../.##../..#../..#../..#../..#../.###.':'1',
+ '...#./..##./.#.#./#..#./#####/...#./...#.':'4',
+ '.###./#...#/....#/...#./..#../.#.../#####':'2',
+ '.###./#...#/#..##/#.#.#/##..#/#...#/.###.':'0',
+ '#####/#..../#..../####./....#/....#/####.':'5',
+ '#####/....#/...#./..#../.#.../.#.../.#...':'7',
+ '.###./#..../#..../####./#...#/#...#/.###.':'6',
+}
+vals = {}
+for l, b in pts:
+    rows = dec(base64.b64decode(b))
+    g = [''.join('#' if rows[y][x] < 128 else '.' for x in range(1, 96, 3)) for y in range(7, 28, 3)]
+    num = ''
+    for k in range(5):
+        key = '/'.join(r[1+6*k:6+6*k] for r in g)
+        num += T.get(key, '?')
+        if key not in T: print(l, k); print(key.replace('/', '\n'))
+    vals[l] = num
+print(vals)
+json.dump({"assignment": "5daf23d49ab309626afc1057", "values": {k: int(v) for k, v in vals.items()}}, open('report.json', 'w'))
